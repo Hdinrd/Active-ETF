@@ -1,9 +1,7 @@
 {
-  "run_at": "2026-12-02 20:22 (台北)",
+  "run_at": "2026-12-03 05:55 (台北)",
   "report_date": "2026-12-02",
   "fetched_ok": [
-    "00981A",
-    "00406A",
     "00403A",
     "00991A",
     "00992A",
@@ -42,7 +40,10 @@
     "00986A",
     "00419A"
   ],
-  "fetch_failed": [],
+  "fetch_failed": [
+    "00981A",
+    "00406A"
+  ],
   "latest_date_by_etf": {
     "00400A": "2026-12-02",
     "00401A": "2026-12-02",
@@ -84,5 +85,8 @@
     "00998A": "2026-12-01",
     "00999A": "2026-12-02"
   },
-  "warnings": []
+  "warnings": [
+    "00981A: 抓取失敗 (Page.expect_response: Timeout 45000ms exceeded while waiting for event \"response\")",
+    "00406A: 抓取失敗 (Page.expect_response: Timeout 45000ms exceeded while waiting for event \"response\")"
+  ]
 }
