@@ -1,16 +1,7 @@
 {
-  "run_at": "2026-12-11 23:36 (台北)",
+  "run_at": "2026-12-12 15:00 (台北)",
   "report_date": "2026-12-11",
   "fetched_ok": [
-    "00981A",
-    "00406A",
-    "00403A",
-    "00991A",
-    "00992A",
-    "00982A",
-    "00988A",
-    "00400A",
-    "00990A",
     "00985A",
     "00407A",
     "00405A",
@@ -46,7 +37,17 @@
     "00425A",
     "00419A"
   ],
-  "fetch_failed": [],
+  "fetch_failed": [
+    "00981A",
+    "00406A",
+    "00403A",
+    "00991A",
+    "00992A",
+    "00982A",
+    "00988A",
+    "00400A",
+    "00990A"
+  ],
   "latest_date_by_etf": {
     "00400A": "2026-12-11",
     "00401A": "2026-12-11",
@@ -93,6 +94,14 @@
     "00999A": "2026-12-11"
   },
   "warnings": [
-    "00419A 2026-12-11: 與前一筆 2026-12-10 權重與股數完全相同 (疑似未更新)"
+    "00981A: 抓取失敗 (Page.goto: Timeout 45000ms exceeded.\nCall log:\n  - navigating to \"https://www.pocket.tw/etf/tw/00981A/fundholding\", waiting until \"domcontentloaded\"\n)",
+    "00406A: 抓取失敗 (Page.goto: Timeout 45000ms exceeded.\nCall log:\n  - navigating to \"https://www.pocket.tw/etf/tw/00406A/fundholding\", waiting until \"domcontentloaded\"\n)",
+    "00403A: 抓取失敗 (Page.goto: Timeout 45000ms exceeded.\nCall log:\n  - navigating to \"https://www.pocket.tw/etf/tw/00403A/fundholding\", waiting until \"domcontentloaded\"\n)",
+    "00991A: 抓取失敗 (Page.goto: Timeout 45000ms exceeded.\nCall log:\n  - navigating to \"https://www.pocket.tw/etf/tw/00991A/fundholding\", waiting until \"domcontentloaded\"\n)",
+    "00992A: 抓取失敗 (Page.goto: Timeout 45000ms exceeded.\nCall log:\n  - navigating to \"https://www.pocket.tw/etf/tw/00992A/fundholding\", waiting until \"domcontentloaded\"\n)",
+    "00982A: 抓取失敗 (Page.goto: Timeout 45000ms exceeded.\nCall log:\n  - navigating to \"https://www.pocket.tw/etf/tw/00982A/fundholding\", waiting until \"domcontentloaded\"\n)",
+    "00988A: 抓取失敗 (Page.goto: Timeout 45000ms exceeded.\nCall log:\n  - navigating to \"https://www.pocket.tw/etf/tw/00988A/fundholding\", waiting until \"domcontentloaded\"\n)",
+    "00400A: 抓取失敗 (Page.goto: Timeout 45000ms exceeded.\nCall log:\n  - navigating to \"https://www.pocket.tw/etf/tw/00400A/fundholding\", waiting until \"domcontentloaded\"\n)",
+    "00990A: 抓取失敗 (Page.goto: Timeout 45000ms exceeded.\nCall log:\n  - navigating to \"https://www.pocket.tw/etf/tw/00990A/fundholding\", waiting until \"domcontentloaded\"\n)"
   ]
 }
