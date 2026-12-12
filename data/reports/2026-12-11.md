@@ -2,7 +2,7 @@
 
 - 已更新到 2026-12-11 的 ETF：**27 / 43** 檔
 - 尚未更新：00402A(12-10)、00409A(12-10)、00411A(12-10)、00412A(12-10)、00420A(12-10)、00421A(12-10)、00422A(12-10)、00423A(12-10)、00425A(12-10)、00983A(12-10)、00986A(12-10)、00988A(12-10)、00989A(12-10)、00990A(12-10)、00997A(12-10)、00998A(12-10)
-- 產生時間：2026-12-12 15:00 (台北)
+- 產生時間：2026-12-12 23:00 (台北)
 
 ## 1. 申贖溫度計（散戶資金流向）
 
@@ -200,46 +200,6 @@
 ## 9. 申贖造成的被動買賣盤 Top（不是經理人選股，但會真的進市場）
 
 _（今天沒有等比例申贖造成的被動買賣，申贖多半先進出現金）_
-
-
-## 資料警示
-
-- 00981A: 抓取失敗 (Page.goto: Timeout 45000ms exceeded.
-Call log:
-  - navigating to "https://www.pocket.tw/etf/tw/00981A/fundholding", waiting until "domcontentloaded"
-)
-- 00406A: 抓取失敗 (Page.goto: Timeout 45000ms exceeded.
-Call log:
-  - navigating to "https://www.pocket.tw/etf/tw/00406A/fundholding", waiting until "domcontentloaded"
-)
-- 00403A: 抓取失敗 (Page.goto: Timeout 45000ms exceeded.
-Call log:
-  - navigating to "https://www.pocket.tw/etf/tw/00403A/fundholding", waiting until "domcontentloaded"
-)
-- 00991A: 抓取失敗 (Page.goto: Timeout 45000ms exceeded.
-Call log:
-  - navigating to "https://www.pocket.tw/etf/tw/00991A/fundholding", waiting until "domcontentloaded"
-)
-- 00992A: 抓取失敗 (Page.goto: Timeout 45000ms exceeded.
-Call log:
-  - navigating to "https://www.pocket.tw/etf/tw/00992A/fundholding", waiting until "domcontentloaded"
-)
-- 00982A: 抓取失敗 (Page.goto: Timeout 45000ms exceeded.
-Call log:
-  - navigating to "https://www.pocket.tw/etf/tw/00982A/fundholding", waiting until "domcontentloaded"
-)
-- 00988A: 抓取失敗 (Page.goto: Timeout 45000ms exceeded.
-Call log:
-  - navigating to "https://www.pocket.tw/etf/tw/00988A/fundholding", waiting until "domcontentloaded"
-)
-- 00400A: 抓取失敗 (Page.goto: Timeout 45000ms exceeded.
-Call log:
-  - navigating to "https://www.pocket.tw/etf/tw/00400A/fundholding", waiting until "domcontentloaded"
-)
-- 00990A: 抓取失敗 (Page.goto: Timeout 45000ms exceeded.
-Call log:
-  - navigating to "https://www.pocket.tw/etf/tw/00990A/fundholding", waiting until "domcontentloaded"
-)
 
 
 ---
