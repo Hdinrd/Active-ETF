@@ -37,8 +37,8 @@ class Panel:
         _, close, _ = dash.price_panel(h, ed, ev, mk)
         last = str(lab.index.max())
         px = pd.read_csv(config.DATA_DIR / "prices" / "prices.csv.gz", dtype={"code": str, "date": str})
-        days = set(lab.index) | set(px.loc[px["code"] == "TAIEX", "date"])          # 標籤檔缺 2025/8 的一個交易日，用加權指數補上
-        self.cal = [d for d in sorted(days) if "2025-03-24" <= d <= last and d in close.index and close.loc[d].notna().sum() > 100]
+        # 交易日曆：個股有收盤的日子（yfinance 缺 2025-08-01）
+        self.cal = [d for d in close.index if "2025-03-24" <= d <= last and close.loc[d].notna().sum() > 100]
         cl = close.reindex(self.cal)
         self.real_until = px["date"].max()
         r = cl / cl.shift(1) - 1
@@ -64,7 +64,9 @@ class Panel:
 
     def attach(self, df: pd.DataFrame) -> pd.DataFrame:
         x = df.copy()
-        x["t"], x["c"] = x["date"].map(self.pos), x["code"].map(self.col)
+        # T 日沒有股價（yfinance 缺 2025-08-01）就對到前一個有股價的日子，進場仍是 T 之後的第一個收盤
+        x["t"], x["c"] = np.searchsorted(self.cal, x["date"].values, side="right") - 1, x["code"].map(self.col)
+        x = x[(x["t"] >= 0) & (x["date"] <= self.cal[-1])]
         x = x.dropna(subset=["t", "c"]).astype({"t": int, "c": int})
         x = x[x["t"] + 1 + H < len(self.cal)]
         e, c, N, M = x["t"].values + 1, x["c"].values, self.nav.values, self.mkt.values

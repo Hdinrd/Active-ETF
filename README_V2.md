@@ -23,6 +23,10 @@ etf_tracker/
   report.py        每日 markdown 報告 + 衍生 CSV
   notify.py        Telegram (token 只從環境變數 / .env 讀)
   run.py           主程式
+  market.py        官方行情與投信買賣超（證交所、櫃買中心）→ data/market/YYYY-MM.csv
+  dash.py          看盤系統「主動 ETF」區塊的每日計算 → data/derived/dash/*.json，和訊號帳本 data/ledger/
+  backtest_regime.py  三種用法依盤勢標籤的回測 → data/backtest/score_static.json
+  prices.py / backtest.py  yfinance 還原日 K 與第一版回測（一次性，用 backtest-prices.yml 跑）
   tests/           離線測試 (含一份 2026/10 真實資料)
 data/
   holdings/00981A.csv ...   每檔 ETF 每日完整持股
@@ -30,6 +34,10 @@ data/
   etf_list.csv              目前追蹤清單
   reports/YYYY-MM-DD.md     每日報告 (latest.md 是最新)
   derived/                  給網頁用：changes_latest / cross_latest / etf_flows
+  market/2026-12.csv ...    官方收盤、當日均價、成交值、投信買賣超（只留曾被持有的台股，另有 TAIEX、TRI）
+  derived/dash/             看盤系統用的 6 個檔（aetf_meta / builds / stocks / etfs / score / ledger）
+  ledger/builds.csv         2026-12-24 起每一筆建倉當天記下，只新增、不改寫
+  ledger/regime.csv         看盤系統當天的趨勢與盤勢情景標籤，同樣只新增
   status.json               最近一次執行狀態
 ```
 
@@ -60,6 +68,27 @@ data/
 5. **新建倉 / 出清**：權重 ≥ 0.05% 才列，濾掉 1 張的佔位部位
 6. **連續主動加碼**：同一檔 ETF 連續 ≥3 天主動買
 7. **申贖造成的被動買賣**：等比例放大，不是選股，但會真的進市場
+
+## 看盤系統「主動 ETF」區塊
+
+每個交易日 22:13 由看盤系統的排程觸發這個 workflow，跑完把 `data/derived/dash/` 的 6 個檔換上看盤系統；隔天 07:22 再補一次。手動跑：
+
+```
+gh workflow run etf-daily.yml -R Hdinrd/Active-ETF --ref main -f regime="2026-12-24,空頭,弱勢整理" -f market_days=5
+```
+
+2026-12-24 修正的兩個算法問題，會影響更早的報告：
+
+1. **規模晚一天**：pocket.tw 在第 t 天公布的規模是 t−1 的。原本直接相除，價格大動的日子會算出假的申贖；現在用 `單位數(t) = 規模(t+1 公布) ÷ 收盤(t)`，所以最新一天的申贖要等隔天。
+2. **配股、分割被當成加碼**：緯穎 2026-09-02 配股後每 1 股變 2.98 股，19 檔 ETF 被誤判成主動買進。`core.share_events` 用「至少 3 檔持有者（倍數夠大時 2 檔）的股數同時乘上同一個倍數、每股權重反向變動」認出來，並把舊股數換成新股本。
+
+定義（和看盤系統頁面上的文字一致）：
+
+- **建倉**：前一日權重不到 0.25% 時出現主動買進就開始；主動賣出、資料缺口、連 3 個揭露日沒買就結束。
+- **庫存均價（估）**：移動平均成本。期初庫存用首次揭露當天的均價，之後增加的部分用當日均價加權，賣出不改。和籌碼小宇對 00981A 的 26 檔，誤差中位數 0.3%、最大 4.4%。
+- **帳本計分**：建倉隔天收盤進場、抱 20 個交易日，和加權股價報酬指數（含息）比。
+
+回測結論（2025/5–2026/11，2,190 筆）：跟建倉平均 +3.0%，比大盤 −0.4%（95% 區間 −2.1 ～ +2.2），沒有證據；所以在看盤系統裡只當候選名單，不當買進訊號。分段數字在 `data/backtest/regime_periods.csv`。
 
 ## 已知限制
 

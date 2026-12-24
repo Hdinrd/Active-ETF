@@ -389,7 +389,8 @@ def compute(regime: str | None = None, now: datetime | None = None, write: bool 
         od = out_dir()
         od.mkdir(parents=True, exist_ok=True)
         for k, v in out.items():
-            (od / f"{k}.json").write_text(json.dumps({"rows": v}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            # 空表放一列佔位 {"none": 1}：頁面不接受沒有列的資料檔，讀的時候會濾掉
+            (od / f"{k}.json").write_text(json.dumps({"rows": v or [{"none": 1}]}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     return out
 
 
