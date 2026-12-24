@@ -61,15 +61,57 @@ def build_pairs(holdings: pd.DataFrame, calendar: list[str]) -> pd.DataFrame:
 # AUM
 # ---------------------------------------------------------------------------
 def aum_lookup(etf_daily: pd.DataFrame) -> pd.DataFrame:
-    """回傳 (etf, date, aum_ntd, units, units_chg)。units 以 規模/收盤價 估 (含折溢價誤差)。"""
+    """
+    回傳 (etf, date, aum_ntd, units, units_chg)。
+
+    pocket.tw 第 t 天的「資產規模」其實是第 t-1 天的淨值規模 (實測：用當天收盤價換算的單位數變化
+    與 ETF 當日報酬相關 -0.5，用前一天收盤價則 ≈ 0)。所以
+        第 d 天的規模 ≈ 第 d+1 天公布的規模
+        第 d 天的單位數 ≈ 規模(d+1) / 收盤價(d)
+    最新一天還沒有下一筆規模 → 單位數為空 (申贖溫度計會晚一天)，金額換算退回用當天公布值。
+    """
     if etf_daily is None or etf_daily.empty:
         return pd.DataFrame(columns=["etf", "date", "aum_ntd", "units", "units_chg"])
     d = etf_daily[["etf", "date", "close", "aum_100m"]].dropna(subset=["aum_100m"]).copy()
     d = d.sort_values(["etf", "date"])
-    d["aum_ntd"] = d["aum_100m"] * 1e8
-    d["units"] = np.where(d["close"] > 0, d["aum_ntd"] / d["close"], np.nan)
+    nxt = d.groupby("etf")["aum_100m"].shift(-1) * 1e8
+    d["aum_ntd"] = nxt.fillna(d["aum_100m"] * 1e8)
+    d["units"] = np.where(d["close"] > 0, nxt / d["close"], np.nan)
     d["units_chg"] = d.groupby("etf")["units"].pct_change()
     return d[["etf", "date", "aum_ntd", "units", "units_chg"]]
+
+
+# ---------------------------------------------------------------------------
+# 股本變動（配股、分割、減資）
+# ---------------------------------------------------------------------------
+def share_events(holdings: pd.DataFrame, pairs: pd.DataFrame) -> pd.DataFrame:
+    """
+    回傳 (date, code, factor)：當天每 1 股變成 factor 股。
+
+    只靠持股就能認出來：配股或分割那天，所有持有的 ETF 股數都乘上「同一個」倍數（誤差只有不足 1 股的捨去），
+    經理人各自買賣不可能這麼整齊。條件：至少 3 檔 ETF 持有、7 成以上倍數相同（差 0.05% 以內）、倍數偏離 1 超過 1%，
+    而且每股佔淨值的比例同時往反方向跳（除權後股價變低）；只有 2 檔持有時，兩檔都要相同而且倍數 >= 1.3 或 <= 0.77。
+    沒處理的話，2026-09-02 緯穎除權（1 股變 2.98 股）會被當成 19 檔 ETF 同時買進、共 254 億。
+    """
+    h = holdings.loc[(holdings["asset"] == "tw_stock") & (holdings["shares"] > 0), ["etf", "date", "code", "shares", "weight"]]
+    v = pairs.loc[pairs["valid"], ["etf", "date", "prev_date"]]
+    cur = h.merge(v, on=["etf", "date"])
+    m = cur.merge(h.rename(columns={"date": "prev_date", "shares": "s0", "weight": "w0"}), on=["etf", "prev_date", "code"])
+    m = m[m["s0"] >= 5000].copy()
+    if m.empty:
+        return pd.DataFrame(columns=["date", "code", "factor"])
+    m["ratio"] = m["shares"] / m["s0"]
+    m["q"] = (m["weight"] / m["shares"]) / (m["w0"] / m["s0"]).replace(0, np.nan)      # 每股佔淨值的變化
+    g = m.groupby(["date", "code"])
+    e = g.agg(n=("ratio", "size"), factor=("ratio", "median"), q=("q", "median")).reset_index()
+    m = m.merge(e[["date", "code", "factor"]], on=["date", "code"])
+    m["near"] = (m["ratio"] / m["factor"] - 1).abs() < 0.0005
+    e = e.merge(m.groupby(["date", "code"])["near"].mean().rename("share").reset_index(), on=["date", "code"])
+    big = (e["factor"] >= 1.3) | (e["factor"] <= 0.77)
+    price_moves = ((e["q"] * e["factor"]) - 1).abs() < 0.13                              # 扣掉股本變動後，當天漲跌仍在合理範圍
+    against = (e["q"] - 1) * (e["factor"] - 1) < 0
+    ok = price_moves & against & (((e["n"] >= 3) & (e["share"] >= 0.7) & ((e["factor"] - 1).abs() > 0.01)) | ((e["n"] == 2) & (e["share"] == 1) & big))
+    return e.loc[ok, ["date", "code", "factor"]].reset_index(drop=True)
 
 
 # ---------------------------------------------------------------------------
@@ -101,6 +143,14 @@ def compute_changes(holdings: pd.DataFrame, etf_daily: pd.DataFrame | None = Non
     m = m.drop(columns=["name_cur", "name_prev", "asset_prev"])
     for c in ("s_cur", "s_prev", "w_cur", "w_prev"):
         m[c] = m[c].fillna(0.0)
+    # 配股、分割：先把前一日股數換算成同一個基準，才不會被當成買賣
+    ev = share_events(holdings, pairs)
+    if len(ev):
+        m = m.merge(ev, on=["date", "code"], how="left")
+        m["factor"] = m["factor"].where(m["valid"].fillna(False).astype(bool)).fillna(1.0)
+        m["s_prev"] = m["s_prev"] * m["factor"]
+    else:
+        m["factor"] = 1.0
 
     # ---- 申贖倍率 k (每檔 ETF 每天一個) ----
     elig = m[(m["asset"].isin(STOCK_ASSETS)) & (m["s_prev"] > 0) & (m["s_cur"] > 0)
