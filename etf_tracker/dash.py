@@ -61,22 +61,22 @@ def price_panel(h: pd.DataFrame, etf_daily: pd.DataFrame, ev: pd.DataFrame, mk: 
     """
     回傳 vwap、close 兩個面板（日期 × 代號）、大盤含息指數、每一格的來源。
     2026-10-08 以前用 yfinance 還原日 K（均價用 (高+低+收)/3 近似），之後用官方當日均價；
-    官方資料缺的日子用「權重 × 規模 ÷ 股數」從持股回推（估）。
+    官方資料缺的日子、yfinance 沒有的代號，用「權重 × 規模 ÷ 股數」從持股回推（估）。
     """
     f = config.DATA_DIR / "prices" / "prices.csv.gz"
     vw, cl, tri = [], [], pd.Series(dtype=float, index=pd.Index([], dtype=object))
-    last = ""
+    last, known = "", set()
     if f.exists():
         px = pd.read_csv(f, dtype={"code": str, "date": str, "market": str})
         px = px[px["close"] > 0]
         a = px["adj_close"] / px["close"]
         px = px.assign(vw=(px["high"] + px["low"] + px["close"]) / 3 * a, cl=px["adj_close"])
-        last = px["date"].max()
+        last, known = px["date"].max(), set(px["code"].unique())
         vw.append(px.pivot_table(index="date", columns="code", values="vw"))
         cl.append(px.pivot_table(index="date", columns="code", values="cl"))
     # 回推價（規模要對齊：第 d 天的規模是第 d+1 天公布的）
     d = etf_daily.sort_values(["etf", "date"]).assign(aum=lambda x: x.groupby("etf")["aum_100m"].shift(-1) * 1e8)
-    t = h[(h["asset"] == "tw_stock") & (h["weight"] >= 0.3) & (h["shares"] > 0) & (h["date"] > last)]
+    t = h[(h["asset"] == "tw_stock") & (h["weight"] >= 0.3) & (h["shares"] > 0) & ((h["date"] > last) | ~h["code"].isin(known))]
     t = t.merge(d[["etf", "date", "aum"]], on=["etf", "date"], how="left").dropna(subset=["aum"])
     t = t.assign(p=t["weight"] / 100 * t["aum"] / t["shares"]).sort_values(["date", "code", "weight"], ascending=[True, True, False])
     imp = t.groupby(["date", "code"]).head(3).groupby(["date", "code"])["p"].median().unstack()
@@ -96,8 +96,8 @@ def price_panel(h: pd.DataFrame, etf_daily: pd.DataFrame, ev: pd.DataFrame, mk: 
             for p in vw + cl:
                 if code in p.columns:
                     p[code] = p[code] / k
-    vwap = pd.concat(vw + [v2]).sort_index()
-    close = pd.concat(cl + [c2]).sort_index()
+    vwap = pd.concat(vw + [v2]).groupby(level=0).first().sort_index()       # 同一天兩邊都有時：yfinance 有值就用它，沒有才用回推
+    close = pd.concat(cl + [c2]).groupby(level=0).first().sort_index()
     return vwap, close, tri
 
 
