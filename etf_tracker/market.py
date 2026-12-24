@@ -177,13 +177,25 @@ def write(new: pd.DataFrame) -> None:
         g[COLS].to_csv(f, index=False, encoding="utf-8")
 
 
+def again(fn, d: str, tries: int = 3, wait: float = 6.0) -> pd.DataFrame:
+    """櫃買中心忙的時候會回空表：等幾秒再要，還是空的才當作沒公布。"""
+    for i in range(tries):
+        try:
+            return fn(d)
+        except NotYet:
+            if i == tries - 1:
+                raise
+            time.sleep(wait * (i + 1))
+    raise AssertionError
+
+
 def one_day(d: str, codes: set[str]) -> pd.DataFrame:
     """抓一天。上市行情沒公布就整天跳過；投信或上櫃缺了先留空，下次再補。"""
     q, idx = twse_quotes(d)
     parts, trust, miss = [q], [], []
     for name, fn, box in (("上櫃行情", tpex_quotes, parts), ("上市投信", twse_trust, trust), ("上櫃投信", tpex_trust, trust)):
         try:
-            box.append(fn(d))
+            box.append(fn(d) if fn is twse_trust else again(fn, d))
         except Exception as e:  # noqa: BLE001
             miss.append(f"{name}（{e}）")
     q = pd.concat(parts, ignore_index=True)
@@ -206,7 +218,8 @@ def one_day(d: str, codes: set[str]) -> pd.DataFrame:
 def complete(m: pd.DataFrame, d: str) -> bool:
     g = m[m["date"] == d]
     s = g[~g["code"].isin(["TAIEX", "TRI"])]
-    return len(s) > 100 and s["trust"].notna().mean() > 0.95 and {"TAIEX", "TRI"} <= set(g["code"])
+    most = m.groupby("date").size().max() if len(m) else 0          # 上櫃行情整批缺的時候，檔數會少兩成以上
+    return len(s) > max(100, 0.9 * most) and s["trust"].notna().mean() > 0.95 and {"TAIEX", "TRI"} <= set(g["code"])
 
 
 def update(days: int = 5, until: str | None = None, minutes: float | None = None) -> list[str]:

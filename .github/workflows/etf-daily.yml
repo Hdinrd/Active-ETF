@@ -39,6 +39,8 @@ jobs:
     timeout-minutes: 60      # 平常 3–4 分鐘；官方行情回補（market_days 很大）時官網會放慢
     steps:
       - uses: actions/checkout@v4
+        with:            # 排隊等前一輪跑完才開始的時候，要拿那一輪 commit 之後的最新版，不然最後 rebase 會衝突
+          ref: ${{ github.event_name != 'pull_request' && github.ref_name || '' }}
 
       - uses: actions/setup-python@v5
         with:

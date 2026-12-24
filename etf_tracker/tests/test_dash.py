@@ -126,7 +126,7 @@ def test_switch_rule(trend, scene, want):
 
 def test_push_lines():
     d0, d1, d2 = "2027-01-04", "2027-01-05", "2027-01-06"
-    m = {"asof": d1, "n_ok": 28, "n_tw": 28, "late": "", "trust_ok": True, "market_asof": d1, "n_builds": 2, "n_multi": 1, "generated_at": "g"}
+    m = {"asof": d1, "n_ok": 28, "n_tw": 28, "late": "", "trust_ok": True, "trust_cov": 100.0, "market_asof": d1, "n_builds": 2, "n_multi": 1, "generated_at": "g"}
     builds = [{"code": "2049", "name": "上銀", "n": 3, "gap": -1.25}, {"code": "3533", "name": "嘉澤", "n": 1, "gap": 2.0}]
     new = pd.DataFrame({"etf": ["A", "B"], "code": ["3533", "2049"], "date": [d1, d1]})
     reg = pd.DataFrame({"date": [d0, d1], "trend": ["修正", "多頭"], "scene": ["弱勢整理", "小多頭"]})
@@ -178,3 +178,24 @@ def test_market_update_is_newest_first_and_stops_on_budget(monkeypatch, tmp_path
     done = market.update(5, until="2026-12-23", minutes=5)
     assert seen == ["2026-12-23", "2026-12-22", "2026-12-21"] and done == ["2026-12-23", "2026-12-21"]
     assert sorted(market.read()["date"]) == ["2026-12-21", "2026-12-23"]
+
+
+def test_day_without_otc_quotes_is_not_complete():
+    def day(d, n, trust=0.0):
+        return [dict(date=d, code=f"{i:04d}", trust=trust) for i in range(n)] + [dict(date=d, code=c, trust=np.nan) for c in ("TAIEX", "TRI")]
+    m = pd.DataFrame(day("2026-12-07", 469) + day("2026-12-08", 363) + day("2026-12-24", 470, np.nan))
+    assert [market.complete(m, d) for d in ("2026-12-07", "2026-12-08", "2026-12-24")] == [True, False, False]
+
+
+def test_empty_otc_answer_is_asked_again(monkeypatch):
+    monkeypatch.setattr(market.time, "sleep", lambda s: None)
+    left = [market.NotYet("空的"), market.NotYet("空的"), "有了"]
+
+    def fn(d):
+        x = left.pop(0)
+        if isinstance(x, Exception):
+            raise x
+        return x
+    assert market.again(fn, "2026-12-23") == "有了"
+    with pytest.raises(market.NotYet):
+        market.again(lambda d: (_ for _ in ()).throw(market.NotYet("空的")), "2026-12-23")

@@ -269,7 +269,7 @@ def brief(m: dict, builds: list[dict], new: pd.DataFrame, names: dict, ledger: l
     if due:
         avg = lambda xs, k: float(np.mean([x[k] for x in xs]))  # noqa: E731
         out.append(f"名單到期計分 {len(due)} 筆：平均 {pct(avg(due, 'ret'))}，比大盤 {pct(avg(due, 'ex'))}；上線後累計 {len(done)} 筆，比大盤 {pct(avg(done, 'ex'))}")
-    miss = ([f"持股還沒更新：{m['late']}"] if m["late"] else []) + ([] if m["trust_ok"] else ["投信買賣超未到齊"]) + ([] if m["market_asof"] == asof else [f"官方行情只到 {md(m['market_asof'])}"])
+    miss = ([f"持股還沒更新：{m['late']}"] if m["late"] else []) + ([] if m["trust_ok"] and m["trust_cov"] >= 95 else ["投信買賣超未到齊"]) + ([] if m["market_asof"] == asof else [f"官方行情只到 {md(m['market_asof'])}"])
     if miss:
         out.append("⚠ " + "；".join(miss))
     return {"asof": asof, "generated_at": m["generated_at"], "ok": not miss and now is not None, "lines": out}
@@ -379,6 +379,8 @@ def compute(regime: str | None = None, now: datetime | None = None, write: bool 
     trust = mk[mk["date"] <= asof].pivot_table(index="date", columns="code", values="trust") if len(mk) else pd.DataFrame()
     td = list(trust.index[-5:]) if len(trust) else []
     same = len(td) == 5 and len(dts) >= 6 and td == dts[-5:]
+    day = mk[(mk["date"] == asof) & ~mk["code"].isin(["TAIEX", "TRI"])] if len(mk) else mk
+    cover = r_(day["trust"].notna().mean() * 100, 0) if len(day) else 0.0        # 上櫃投信有時晚到：只有上市的話約 77
     hold_now = tot.iloc[-1]
     peak20 = P.loc[dts].max()
     wlast = s.merge(last_by.rename("date").reset_index(), on=["etf", "date"]).set_index(["etf", "code"])["weight"]
@@ -430,8 +432,8 @@ def compute(regime: str | None = None, now: datetime | None = None, write: bool 
     sf = config.DATA_DIR / "backtest" / "score_static.json"
     score = json.loads(sf.read_text(encoding="utf-8"))["rows"] if sf.exists() else []
 
-    meta = [{"asof": asof, "n_ok": n_ok, "n_tw": len(tw_etfs), "late": "、".join(e for e in tw_etfs if last_by[e] < asof), "market_asof": mk[mk["code"] == "TRI"]["date"].max() if len(mk) else "",
-             "close_asof": max((r["close_date"] for r in builds), default=""), "trust_asof": td[-1] if td else "", "trust_ok": bool(same), "flow_asof": fd,
+    meta = [{"asof": asof, "n_ok": n_ok, "n_tw": len(tw_etfs), "late": "、".join(e for e in tw_etfs if last_by[e] < asof), "market_asof": max((d for d in tri.index if d <= asof), default=""),
+             "close_asof": max((r["close_date"] for r in builds), default=""), "trust_asof": td[-1] if td else "", "trust_ok": bool(same), "trust_cov": cover, "flow_asof": fd,
              "flow_total": r_(sum(r["f1"] for r in etfs if r["flow_date"] == fd), 0), "n_builds": len(builds), "n_multi": sum(r["n"] >= 2 for r in builds),
              "ledger_n": len(ledger), "ledger_done": sum(r["state"] == "已計分" for r in ledger), "generated_at": now.isoformat(timespec="seconds")}]
     note = brief(meta[0], builds, ev[(ev["date"] == asof) & ev["etf"].isin(tw_etfs)], names, ledger, reg, list(tri[tri.index <= asof].index))
