@@ -12,6 +12,7 @@
   aetf_etfs     每檔 ETF 的規模與申贖（規模已對齊到正確日期）
   aetf_score    三種用法的歷史回測與上線後成績
   aetf_ledger   訊號帳本：2026-12-24 起每一筆建倉當天記下，之後不改；滿 20 個交易日計分
+另外寫 aetf_brief.json（不放頁面）：推播要用的幾行字，和這次資料到齊了沒有（ok）
 
 定義
   建倉    前一日權重 < 0.25% 時出現主動買進就開始；之後每次主動買進就延長；主動賣出、資料缺口、連 3 個揭露日沒買就結束。
@@ -48,6 +49,11 @@ def ledger_file():
 
 def regime_file():
     return config.DATA_DIR / "ledger" / "regime.csv"
+
+
+def gate(trend, scene):
+    """跟單開關：趨勢是多頭、而且盤勢情景不是「多頭警訊」才開；沒有標籤回 None。和看盤系統頁面同一條規則。"""
+    return None if not trend else trend == "多頭" and scene != "多頭警訊"
 
 
 def r_(v, k=2):
@@ -214,7 +220,9 @@ def score_ledger(led: pd.DataFrame, close: pd.DataFrame, tri: pd.Series, reg: pd
         tr, sc = lab.get(x.date, ("", ""))
         r = {"id": f"{x.date}-{x.code}", "date": x.date, "code": x.code, "name": x.name, "etfs": x.etfs, "trend": tr or "", "scene": sc if isinstance(sc, str) else "",
              "entry_date": "", "entry": None, "days": 0, "ret": None, "ex": None, "state": "等隔天收盤"}
-        if t is not None and t + 1 < len(cal) and x.code in close.columns:
+        if t is not None and t + 1 < len(cal) and isinstance(x.logged_at, str) and x.logged_at >= f"{cal[t + 1]} 13:00":
+            r.update(entry_date=cal[t + 1], state="太晚，不計分")        # 隔天收盤前才拿到持股：當時買不到
+        elif t is not None and t + 1 < len(cal) and x.code in close.columns:
             e, z = cal[t + 1], cal[min(t + 1 + HOLD, len(cal) - 1)]
             pe, pz = close.at[e, x.code] if e in close.index else np.nan, close[x.code].reindex(cal).ffill().at[z]
             if np.isfinite(pe) and np.isfinite(pz):
@@ -223,6 +231,48 @@ def score_ledger(led: pd.DataFrame, close: pd.DataFrame, tri: pd.Series, reg: pd
                 r.update(entry_date=e, entry=r_(pe), days=n, ret=r_(ret * 100), ex=r_((ret - (tri[z] / tri[e] - 1)) * 100), state="已計分" if n >= HOLD else "進行中")
         rows.append(r)
     return rows
+
+
+# ---------------------------------------------------------------------------
+# 推播用的幾行字
+# ---------------------------------------------------------------------------
+def md(d: str) -> str:
+    return f"{int(d[5:7])}/{int(d[8:10])}" if d else "—"
+
+
+def pct(v) -> str:
+    return "—" if v is None else f"{v:+.1f}%".replace("-", "−")
+
+
+def brief(m: dict, builds: list[dict], new: pd.DataFrame, names: dict, ledger: list[dict], reg: pd.DataFrame, cal: list[str]) -> dict:
+    """平常兩三行；開關翻轉、到期計分、資料沒到齊才多。"""
+    asof = m["asof"]
+    lab = {a: (b, c if isinstance(c, str) else "") for a, b, c in reg[["date", "trend", "scene"]].itertuples(index=False)} if len(reg) else {}
+    tr, sc = lab.get(asof, ("", ""))
+    now, before = gate(tr, sc), [gate(*lab[d]) for d in sorted(lab) if d < asof]
+    flip = "" if now is None or not before or before[-1] == now else ("【跟單開關打開】" if now else "【跟單開關關閉】")
+    sw = "標籤未到" if now is None else f"{'開' if now else '關'}（{tr}{'・' + sc if sc else ''}）"
+    out = [f"{flip}主動 ETF {md(asof)}（{m['n_ok']}/{m['n_tw']} 檔到齊）｜跟單開關 {sw}｜建倉中 {m['n_builds']} 檔，{m['n_multi']} 檔有 2 家以上"]
+    tot = {r["code"]: r["n"] for r in builds}
+    g = sorted(((c, sorted(set(x))) for c, x in new.groupby("code")["etf"]), key=lambda z: (-tot.get(z[0], 0), -len(z[1]), z[0]))
+    if g:
+        who = lambda e: "、".join(e) if len(e) <= 2 else f"{len(e)} 家"  # noqa: E731
+        out.append("今天開始建倉：" + "、".join(f"{names.get(c, c)}（{who(e)}{f' 加入，共 {tot[c]} 家' if tot.get(c, 0) > len(e) else ''}）" for c, e in g[:6]) + (f"，共 {len(g)} 檔" if len(g) > 6 else ""))
+    else:
+        out.append("今天沒有新的建倉")
+    multi = [r for r in builds if r["n"] >= 2][:5]
+    if multi:
+        out.append("多家一起建倉：" + "、".join(f"{r['name']} {r['n']} 家（離均價 {pct(r['gap'])}）" for r in multi))
+    pos = {d: i for i, d in enumerate(cal)}
+    done = [r for r in ledger if r["state"] == "已計分"]
+    due = [r for r in done if pos.get(r["entry_date"], -99) + HOLD == len(cal) - 1]
+    if due:
+        avg = lambda xs, k: float(np.mean([x[k] for x in xs]))  # noqa: E731
+        out.append(f"名單到期計分 {len(due)} 筆：平均 {pct(avg(due, 'ret'))}，比大盤 {pct(avg(due, 'ex'))}；上線後累計 {len(done)} 筆，比大盤 {pct(avg(done, 'ex'))}")
+    miss = ([f"持股還沒更新：{m['late']}"] if m["late"] else []) + ([] if m["trust_ok"] else ["投信買賣超未到齊"]) + ([] if m["market_asof"] == asof else [f"官方行情只到 {md(m['market_asof'])}"])
+    if miss:
+        out.append("⚠ " + "；".join(miss))
+    return {"asof": asof, "generated_at": m["generated_at"], "ok": not miss and now is not None, "lines": out}
 
 
 # ---------------------------------------------------------------------------
@@ -384,6 +434,7 @@ def compute(regime: str | None = None, now: datetime | None = None, write: bool 
              "close_asof": max((r["close_date"] for r in builds), default=""), "trust_asof": td[-1] if td else "", "trust_ok": bool(same), "flow_asof": fd,
              "flow_total": r_(sum(r["f1"] for r in etfs if r["flow_date"] == fd), 0), "n_builds": len(builds), "n_multi": sum(r["n"] >= 2 for r in builds),
              "ledger_n": len(ledger), "ledger_done": sum(r["state"] == "已計分" for r in ledger), "generated_at": now.isoformat(timespec="seconds")}]
+    note = brief(meta[0], builds, ev[(ev["date"] == asof) & ev["etf"].isin(tw_etfs)], names, ledger, reg, list(tri[tri.index <= asof].index))
     out = {"aetf_meta": meta, "aetf_builds": builds, "aetf_stocks": stocks, "aetf_etfs": etfs, "aetf_score": score, "aetf_ledger": ledger}
     if write:
         od = out_dir()
@@ -391,7 +442,8 @@ def compute(regime: str | None = None, now: datetime | None = None, write: bool 
         for k, v in out.items():
             # 空表放一列佔位 {"none": 1}：頁面不接受沒有列的資料檔，讀的時候會濾掉
             (od / f"{k}.json").write_text(json.dumps({"rows": v or [{"none": 1}]}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    return out
+        (od / "aetf_brief.json").write_text(json.dumps(note, ensure_ascii=False, indent=0), encoding="utf-8")
+    return out | {"aetf_brief": note}
 
 
 def main() -> int:
@@ -404,6 +456,7 @@ def main() -> int:
     o = compute(x.regime)
     m = o["aetf_meta"][0]
     print(f"主動 ETF 區塊：{m['asof']}，{m['n_ok']}/{m['n_tw']} 檔到齊，建倉中 {m['n_builds']} 檔（{m['n_multi']} 檔有 2 家以上），行情 {m['market_asof']}，投信 {m['trust_asof']}，帳本 {m['ledger_n']} 筆")
+    print("\n".join(o["aetf_brief"]["lines"]))
     return 0
 
 

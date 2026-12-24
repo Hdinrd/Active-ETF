@@ -111,6 +111,37 @@ def test_ledger_scoring_uses_next_close_and_total_return():
     assert b["state"] == "等隔天收盤" and b["ret"] is None
 
 
+def test_builds_known_too_late_are_not_scored():
+    cal = [f"2027-01-{i:02d}" for i in range(4, 30)]
+    led = pd.DataFrame([{"date": cal[0], "code": "X", "name": "x", "etfs": "A", "logged_at": f"{cal[1]} {hm}"} for hm in ("07:30", "20:10")])
+    close, tri = pd.DataFrame({"X": np.arange(100.0, 126.0)}, index=cal), pd.Series(1000.0, index=cal)
+    a, b = dash.score_ledger(led, close, tri, pd.DataFrame(columns=["date", "trend", "scene"]))
+    assert a["state"] == "已計分" and (b["state"], b["ret"]) == ("太晚，不計分", None)
+
+
+@pytest.mark.parametrize("trend,scene,want", [("多頭", "大多頭", True), ("多頭", "小多頭", True), ("多頭", "多頭警訊", False), ("修正", "弱勢整理", False), ("空頭", "空頭恐慌", False), ("", "", None)])
+def test_switch_rule(trend, scene, want):
+    assert dash.gate(trend, scene) is want
+
+
+def test_push_lines():
+    d0, d1, d2 = "2027-01-04", "2027-01-05", "2027-01-06"
+    m = {"asof": d1, "n_ok": 28, "n_tw": 28, "late": "", "trust_ok": True, "market_asof": d1, "n_builds": 2, "n_multi": 1, "generated_at": "g"}
+    builds = [{"code": "2049", "name": "上銀", "n": 3, "gap": -1.25}, {"code": "3533", "name": "嘉澤", "n": 1, "gap": 2.0}]
+    new = pd.DataFrame({"etf": ["A", "B"], "code": ["3533", "2049"], "date": [d1, d1]})
+    reg = pd.DataFrame({"date": [d0, d1], "trend": ["修正", "多頭"], "scene": ["弱勢整理", "小多頭"]})
+    names = {"2049": "上銀", "3533": "嘉澤"}
+    b = dash.brief(m, builds, new, names, [], reg, [d0, d1])
+    assert b["ok"] is True and b["lines"] == [
+        "【跟單開關打開】主動 ETF 1/5（28/28 檔到齊）｜跟單開關 開（多頭・小多頭）｜建倉中 2 檔，1 檔有 2 家以上",
+        "今天開始建倉：上銀（B 加入，共 3 家）、嘉澤（A）", "多家一起建倉：上銀 3 家（離均價 −1.2%）"]
+    b = dash.brief(m | {"asof": d2, "late": "C", "trust_ok": False}, [], new.iloc[:0], names, [], reg, [d0, d1])
+    assert b["ok"] is False and b["lines"][1:] == ["今天沒有新的建倉", "⚠ 持股還沒更新：C；投信買賣超未到齊；官方行情只到 1/5"] and "標籤未到" in b["lines"][0]
+    cal = [f"d{i:03d}" for i in range(25)]
+    led = [{"state": "已計分", "entry_date": "d004", "ret": 3.0, "ex": 1.0}, {"state": "已計分", "entry_date": "d001", "ret": 0.0, "ex": -2.0}]
+    assert dash.brief(m, [], new.iloc[:0], names, led, reg, cal)["lines"][-1] == "名單到期計分 1 筆：平均 +3.0%，比大盤 +1.0%；上線後累計 2 筆，比大盤 −0.5%"
+
+
 def test_official_quotes_and_trust(monkeypatch, tmp_path):
     group = ["買進股數", "賣出股數", "買賣超股數"]
     fake = {
