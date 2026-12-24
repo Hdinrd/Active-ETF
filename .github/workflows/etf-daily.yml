@@ -36,7 +36,7 @@ permissions:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60      # 平常 3–4 分鐘；官方行情回補（market_days 很大）時官網會放慢
     steps:
       - uses: actions/checkout@v4
 

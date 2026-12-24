@@ -3,7 +3,7 @@
 每日行情與投信買賣超（證交所、櫃買中心官方資料，不用 token）。
 
   python -m etf_tracker.market              # 補最近 5 個交易日裡還沒到齊的
-  python -m etf_tracker.market --days 60    # 回補最近 60 個交易日
+  python -m etf_tracker.market --days 60    # 回補最近 60 個交易日（從新到舊，超過 40 分鐘就停，再跑一次會接著補）
 
 存成 data/market/YYYY-MM.csv（一列一檔一天），只留曾出現在主動式 ETF 持股裡的台股，另外兩列：
   TAIEX   加權指數收盤
@@ -209,17 +209,24 @@ def complete(m: pd.DataFrame, d: str) -> bool:
     return len(s) > 100 and s["trust"].notna().mean() > 0.95 and {"TAIEX", "TRI"} <= set(g["code"])
 
 
-def update(days: int = 5, until: str | None = None) -> list[str]:
-    """補最近 days 個平日裡還沒到齊的。回傳這次有寫入的日期。"""
+def update(days: int = 5, until: str | None = None, minutes: float | None = None) -> list[str]:
+    """
+    補最近 days 個平日裡還沒到齊的，從最新的日子往回補。回傳這次有寫入的日期。
+    官方網站偶爾很慢，超過 minutes 分鐘就不再開始新的一天，讓後面的計算與 commit 一定跑得到；沒補完的下次再補。
+    """
     h = store.load_holdings()
     codes = set(h.loc[h["asset"] == "tw_stock", "code"].unique())
     end = pd.Timestamp(until) if until else pd.Timestamp.now(tz="Asia/Taipei").tz_localize(None).normalize()
     span = [x.strftime("%Y-%m-%d") for x in pd.bdate_range(end - pd.Timedelta(days=int(days * 1.6) + 6), end)][-days:]
-    have = read(span[0])
+    minutes = minutes or (6 if days <= 10 else 40)
+    have, t0 = read(span[0]), time.monotonic()
     done = []
-    for d in span:
+    for d in reversed(span):
         if complete(have, d):
             continue
+        if time.monotonic() - t0 > minutes * 60:
+            print(f"   超過 {minutes:g} 分鐘，{d} 以前的下次再補", flush=True)
+            break
         try:
             write(one_day(d, codes))
             done.append(d)
@@ -235,9 +242,10 @@ def main() -> int:
     a = argparse.ArgumentParser()
     a.add_argument("--days", type=int, default=5)
     a.add_argument("--until", default=None)
+    a.add_argument("--minutes", type=float, default=None, help="最多花幾分鐘（預設：10 天以內 6 分鐘，回補 40 分鐘）")
     x = a.parse_args()
     print(f"📈 官方行情：最近 {x.days} 個平日", flush=True)
-    done = update(x.days, x.until)
+    done = update(x.days, x.until, x.minutes)
     print(f"   完成 {len(done)} 天", flush=True)
     return 0
 

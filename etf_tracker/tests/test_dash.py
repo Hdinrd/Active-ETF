@@ -159,3 +159,22 @@ def test_official_quotes_and_trust(monkeypatch, tmp_path):
     assert q.at["6223", "close"] == 2970.0 and q.at["6223", "trust"] == 11       # 投信是第 4 組的買賣超
     assert q.at["2330", "trust"] == 0 and np.isnan(q.at["2330", "close"])
     assert q.at["TAIEX", "close"] == 37271.13 and q.at["TRI", "close"] == 86319.12
+
+
+def test_market_update_is_newest_first_and_stops_on_budget(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(store, "load_holdings", lambda: _frame(_h("A", "2026-12-23", BASE)))
+    clock = iter(range(0, 10_000, 100))                            # 每看一次時鐘過 100 秒
+    monkeypatch.setattr(market.time, "monotonic", lambda: next(clock))
+    seen = []
+
+    def fake(d, codes):
+        seen.append(d)
+        if d == "2026-12-22":
+            raise market.NotYet("休市")
+        return pd.DataFrame([[d, "2330", "台積電", 1.0, 1.0, 1.0, 1.0, 0.0]], columns=market.COLS)
+
+    monkeypatch.setattr(market, "one_day", fake)
+    done = market.update(5, until="2026-12-23", minutes=5)
+    assert seen == ["2026-12-23", "2026-12-22", "2026-12-21"] and done == ["2026-12-23", "2026-12-21"]
+    assert sorted(market.read()["date"]) == ["2026-12-21", "2026-12-23"]
