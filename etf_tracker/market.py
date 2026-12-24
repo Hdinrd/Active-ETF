@@ -27,9 +27,9 @@ TWSE = "https://www.twse.com.tw/rwd/zh/"
 TPEX = "https://www.tpex.org.tw/www/zh-tw/"
 HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
            "Accept": "application/json, text/plain, */*", "Accept-Language": "zh-TW,zh;q=0.9"}
-GAP = 3.2                                   # 證交所限制每 5 秒 3 次
+GAP = {"www.twse.com.tw": 3.2, "www.tpex.org.tw": 1.5}     # 同一個網站兩次請求的間隔（秒）；證交所限制每 5 秒 3 次
 COLS = ["date", "code", "name", "close", "vwap", "volume", "value", "trust"]
-_last = 0.0
+_last: dict[str, float] = {}
 
 
 class NotYet(RuntimeError):
@@ -50,20 +50,20 @@ def num(x) -> float:
 
 def _get(url: str, **params) -> dict:
     import requests
-    global _last
-    err = None
-    for i in range(4):
-        w = GAP - (time.monotonic() - _last)
+    host, err = url.split("/")[2], None
+    for i in range(3):
+        w = GAP.get(host, 2.0) - (time.monotonic() - _last.get(host, -99.0))
         if w > 0:
             time.sleep(w)
         try:
-            r = requests.get(url, params=params, headers=HEADERS, timeout=40)
-            _last = time.monotonic()
+            r = requests.get(url, params=params, headers=HEADERS, timeout=30)
+            _last[host] = time.monotonic()
             return r.json()
         except Exception as e:  # noqa: BLE001  被限流時回的是 HTML
-            _last = time.monotonic()
+            _last[host] = time.monotonic()
             err = e
-            time.sleep(15 * (i + 1))
+            if i < 2:
+                time.sleep(12 * (i + 1))
     raise RuntimeError(f"{url} {params}: {err}")
 
 
@@ -125,7 +125,7 @@ def twse_trust(d: str) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 def tpex_quotes(d: str) -> pd.DataFrame:
     err = None
-    for path, extra in (("afterTrading/dailyQuotes", {}), ("afterTrading/otc", {"type": "EW"})):
+    for path, extra in (("afterTrading/otc", {"type": "EW"}), ("afterTrading/dailyQuotes", {})):       # 後者含權證，檔案大十幾倍，只當備援
         try:
             j = _get(TPEX + path, date=d.replace("-", "/"), id="", response="json", **extra)
             f, rows = _table(j.get("tables"), "代號", "收盤", "成交股數")

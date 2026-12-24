@@ -239,12 +239,12 @@ def compute(regime: str | None = None, now: datetime | None = None, write: bool 
     vwap, close, tri = price_panel(h, ed, ev_share, mk)
     s = to_current_basis(h, ev_share)
 
-    # 台股型 ETF：最近一次揭露裡，台股占非現金權重一半以上
+    # 台股型 ETF：最近一次揭露裡，股票部位八成以上是台股（海外型晚一天揭露，不拿來判斷建倉）
     last_by = h.groupby("etf")["date"].max()
     cur = h.merge(last_by.rename("date").reset_index(), on=["etf", "date"])
     w_tw = cur[cur["asset"] == "tw_stock"].groupby("etf")["weight"].sum()
     w_fx = cur[cur["asset"] == "foreign_stock"].groupby("etf")["weight"].sum()
-    tw_etfs = sorted(e for e in last_by.index if w_tw.get(e, 0) > w_fx.get(e, 0) and w_tw.get(e, 0) >= 30)
+    tw_etfs = sorted(e for e in last_by.index if w_tw.get(e, 0) >= 0.8 * (w_tw.get(e, 0) + w_fx.get(e, 0)) and w_tw.get(e, 0) >= 30)
     # 資料日：一半以上的台股型 ETF 已更新到的最新日期
     cnt = last_by[tw_etfs]
     days = sorted(h["date"].unique())
@@ -299,8 +299,9 @@ def compute(regime: str | None = None, now: datetime | None = None, write: bool 
         start = g["date"].min()
         b = pd.concat([buys[(buys["etf"] == e) & (buys["code"] == code) & (buys["date"] >= d)] for e, d in zip(g["etf"], g["date"])])
         p = b["date"].map(lambda d: vwap.at[d, code] if code in vwap.columns and d in vwap.index else np.nan)
-        amt = float((b["active_delta"] * p.fillna(px.get(code, np.nan))).sum())
+        amt = float((b["active_delta"] * p.fillna(px.get(code, np.nan))).sum(min_count=1))
         k = lastcost[(lastcost["code"] == code) & lastcost["etf"].isin(g["etf"])]
+        k = k.dropna(subset=["cost"])
         c = float((k["cost"] * k["adj"]).sum() / k["adj"].sum()) if k["adj"].sum() > 0 else np.nan
         cp = px.get(code, np.nan)
         t = pos.get(start)
@@ -331,7 +332,8 @@ def compute(regime: str | None = None, now: datetime | None = None, write: bool 
     hold_now = tot.iloc[-1]
     peak20 = P.loc[dts].max()
     wlast = s.merge(last_by.rename("date").reset_index(), on=["etf", "date"]).set_index(["etf", "code"])["weight"]
-    allc = lastcost.assign(v=lastcost["cost"] * lastcost["adj"]).groupby("code").agg(v=("v", "sum"), q=("adj", "sum"), n=("etf", "nunique"))
+    lc = lastcost.dropna(subset=["cost"])
+    allc = lc.assign(v=lc["cost"] * lc["adj"]).groupby("code").agg(v=("v", "sum"), q=("adj", "sum"), n=("etf", "nunique"))
     stocks = []
     for code in sorted(tot.columns):
         if hold_now[code] <= 0 and tot[code].loc[dts].max() <= 0:
